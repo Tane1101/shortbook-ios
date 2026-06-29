@@ -22,9 +22,11 @@ struct FetchedStory: Codable, Identifiable {
 // --- 2. サーバーと通信する「通信兵」クラス ---
 class StoryViewModel: ObservableObject {
     @Published var stories: [FetchedStory] = []
+    @Published var favoriteStories: [FetchedStory] = [] // いいねした物語だけを入れる配列
     
+    // すべての物語を取得する
     func fetchStories() {
-        guard let url = URL(string: "https://shortbook-api-296820034388.asia-northeast1.run.app/stories") else { return }
+        guard let url = URL(string: "https://shortbook-backend.onrender.com/stories") else { return }
         
         URLSession.shared.dataTask(with: url) { data, response, error in
             if let data = data {
@@ -38,32 +40,84 @@ class StoryViewModel: ObservableObject {
             }
         }.resume()
     }
+    
+    // 本当のバックエンドからいいね一覧を取得する！
+    func fetchFavoriteStories() {
+        guard let url = URL(string: "https://shortbook-backend.onrender.com/favorites") else { return }
+        
+        URLSession.shared.dataTask(with: url) { data, response, error in
+            if let data = data {
+                DispatchQueue.main.async {
+                    do {
+                        self.favoriteStories = try JSONDecoder().decode([FetchedStory].self, from: data)
+                    } catch {
+                        print("いいね一覧の解析に失敗しました: \(error)")
+                    }
+                }
+            }
+        }.resume()
+    }
+    
+    //いいねボタンを押した時にバックエンドにPOST送信する！
+    func toggleLike(storyId: Int) {
+        guard let url = URL(string: "https://shortbook-backend.onrender.com/favorites/\(storyId)") else { return }
+        
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST" // POST送信に設定
+        
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            // 通信が終わったら、いいね一覧の画面を「最新の状態」に更新する！
+            DispatchQueue.main.async {
+                self.fetchFavoriteStories()
+            }
+        }.resume()
+    }
+}
+// =====================================================
+// アプリの土台（インスタ風ボトムタブ）
+// =====================================================
+struct MainTabView: View {
+    var body: some View {
+        TabView {
+            // タブ1：いつものホーム画面
+            ContentView()
+                .tabItem {
+                    Label("ホーム", systemImage: "house.fill")
+                }
+            
+            // タブ2：新設する「いいね一覧画面」
+            FavoriteListView()
+                .tabItem {
+                    Label("いいね", systemImage: "heart.fill")
+                }
+        }
+        // タブバーの色をダークモードに合わせる
+        .tint(.white) // 選択されたタブの色を「白」にする
+        .preferredColorScheme(.dark)
+    }
 }
 
-// --- 3. ホーム画面（Dark Theme First） ---
+// --- 3. ホーム画面（元々のContentView） ---
 struct ContentView: View {
     @StateObject var viewModel = StoryViewModel()
 
     var body: some View {
         NavigationStack {
             ZStack {
-                // 背景を完全な黒に
                 Color.black.edgesIgnoringSafeArea(.all)
                 
                 ScrollView {
                     if viewModel.stories.isEmpty {
                         VStack(spacing: 16) {
-                            ProgressView()
-                                .tint(.white)
+                            ProgressView().tint(.white)
                             Text("物語を読み込んでいます...")
-                                .font(.subheadline)
-                                .foregroundColor(.gray)
+                                .font(.subheadline).foregroundColor(.gray)
                         }
                         .padding(.top, 150)
                     } else {
                         LazyVStack(spacing: 20) {
                             ForEach(viewModel.stories) { story in
-                                NavigationLink(destination: StoryDetailView(story: story)) {
+                                NavigationLink(destination: StoryDetailView(story: story, viewModel: viewModel)) {
                                     StoryCardView(story: story)
                                 }
                                 .buttonStyle(PlainButtonStyle())
@@ -74,7 +128,6 @@ struct ContentView: View {
                 }
             }
             .navigationTitle("ShortBook")
-            // ナビゲーションバーもダークモードに強制
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbarBackground(Color.black, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
@@ -82,12 +135,57 @@ struct ContentView: View {
                 viewModel.fetchStories()
             }
         }
-        // アプリ全体をダークモードに強制
-        .preferredColorScheme(.dark)
     }
 }
 
-// --- 4. カードUI（Typography主役 ＆ グラスモーフィズム） ---
+// =====================================================
+// いいねした作品だけが見れる画面
+// =====================================================
+struct FavoriteListView: View {
+    @StateObject var viewModel = StoryViewModel()
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color.black.edgesIgnoringSafeArea(.all)
+                
+                ScrollView {
+                    if viewModel.favoriteStories.isEmpty {
+                        VStack(spacing: 16) {
+                            Image(systemName: "heart.slash")
+                                .font(.system(size: 50))
+                                .foregroundColor(.gray)
+                            Text("いいねした物語はここに保存されます")
+                                .font(.subheadline).foregroundColor(.gray)
+                        }
+                        .padding(.top, 150)
+                    } else {
+                        LazyVStack(spacing: 20) {
+                            ForEach(viewModel.favoriteStories) { story in
+                                NavigationLink(destination: StoryDetailView(story: story, viewModel: viewModel)) {
+                                    StoryCardView(story: story)
+                                }
+                                .buttonStyle(PlainButtonStyle())
+                            }
+                        }
+                        .padding(.vertical, 20)
+                    }
+                }
+            }
+            .navigationTitle("お気に入り")
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbarBackground(Color.black, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .onAppear {
+                // 画面が開いた瞬間に、いいね一覧を読み込む命令
+                viewModel.fetchStories() // 元データを取ってきてから
+                viewModel.fetchFavoriteStories()
+            }
+        }
+    }
+}
+
+// --- 4. カードUI ---
 struct StoryCardView: View {
     let story: FetchedStory
     
@@ -95,50 +193,32 @@ struct StoryCardView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text(story.target)
-                    .font(.caption)
-                    .fontWeight(.bold)
-                    .foregroundColor(.gray)
-                    .textCase(.uppercase)
-                    // トラッキング（文字間隔）を広げて洗練された印象に
-                    .tracking(1.5)
-                
+                    .font(.caption).fontWeight(.bold).foregroundColor(.gray).textCase(.uppercase).tracking(1.5)
                 Spacer()
-                
                 Text(story.readTime)
-                    .font(.caption2)
-                    .foregroundColor(.gray.opacity(0.6))
+                    .font(.caption2).foregroundColor(.gray.opacity(0.6))
             }
             
             Text(story.title)
-                // タイトルにセリフ体（明朝体風）を採用し、物語の重厚感を演出
-                .font(.system(size: 24, weight: .black, design: .serif))
-                .foregroundColor(.white)
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
+                .font(.system(size: 24, weight: .black, design: .serif)).foregroundColor(.white).lineLimit(2)
             
             Text(story.content)
-                .font(.body)
-                .foregroundColor(Color(white: 0.7))
-                .lineLimit(3)
-                .lineSpacing(6)
+                .font(.body).foregroundColor(Color(white: 0.7)).lineLimit(3).lineSpacing(6)
         }
         .padding(24)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // カードの背景：かすかなダークグレー ＋ すりガラス効果
         .background(Color(white: 0.08))
         .cornerRadius(16)
-        // わずかな白いボーダーラインでカードの輪郭をシャープに浮かび上がらせる
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(Color.white.opacity(0.1), lineWidth: 1)
-        )
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.1), lineWidth: 1))
         .padding(.horizontal, 16)
     }
 }
 
-// --- 5. 読書画面（没入型ダークリーダー） ---
+// --- 5. 読書画面（🔥 ここにハートのいいねボタンを設置！） ---
 struct StoryDetailView: View {
     let story: FetchedStory
+    @ObservedObject var viewModel: StoryViewModel // ViewModelを監視できるように変更
+    @State private var isLiked = false // 画面用のいいね状態管理
     
     var body: some View {
         ZStack {
@@ -147,25 +227,31 @@ struct StoryDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 32) {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(story.target)
-                            .font(.subheadline)
-                            .fontWeight(.medium)
-                            .foregroundColor(.gray)
-                            .textCase(.uppercase)
-                            .tracking(2)
+                        HStack(alignment: .top) {
+                            Text(story.target)
+                                .font(.subheadline).fontWeight(.medium).foregroundColor(.gray).textCase(.uppercase).tracking(2)
+                            
+                            Spacer()
+                            
+                            // 🔥 追加：Xやインスタ風の「いいね（ハート）ボタン」
+                            Button(action: {
+                                isLiked.toggle()
+                                viewModel.toggleLike(storyId: story.id)
+                            }) {
+                                Image(systemName: isLiked ? "heart.fill" : "heart")
+                                    .font(.system(size: 26))
+                                    .foregroundColor(isLiked ? .red : .white)
+                                    .padding(8)
+                            }
+                        }
                         
                         Text(story.title)
-                            .font(.system(size: 32, weight: .black, design: .serif))
-                            .foregroundColor(.white)
-                            .lineSpacing(4)
+                            .font(.system(size: 32, weight: .black, design: .serif)).foregroundColor(.white).lineSpacing(4)
                     }
                     .padding(.top, 40)
                     
                     Text(story.content)
-                        // 本編もセリフ体。長文を読ませるため、真っ白ではなく目に優しいオフホワイトに
-                        .font(.system(size: 18, weight: .regular, design: .serif))
-                        .lineSpacing(14)
-                        .foregroundColor(Color(white: 0.85))
+                        .font(.system(size: 18, weight: .regular, design: .serif)).lineSpacing(14).foregroundColor(Color(white: 0.85))
                     
                     Spacer(minLength: 80)
                 }
@@ -176,6 +262,8 @@ struct StoryDetailView: View {
     }
 }
 
+// --- 6. アプリ起動時の設定 ---
+// 🔥 アプリの起動画面を MainTabView に切り替えるためのプレビュー設定
 #Preview {
-    ContentView()
+    MainTabView()
 }
