@@ -7,11 +7,17 @@ struct FetchedStory: Codable, Identifiable {
     let target: String
     let content: String
     
+    //Goから送られてくる良いね状態を受け取る箱
+    let isLiked: Bool
+    
     enum CodingKeys: String, CodingKey {
         case id = "ID"
         case title = "Title"
         case target = "Target"
         case content = "Content"
+        
+        //JSONの "is_liked" を Swiftの isLiked に紐付け
+        case isLiked = "is_liled"
     }
     
     var readTime: String {
@@ -26,7 +32,7 @@ class StoryViewModel: ObservableObject {
     
     // すべての物語を取得する
     func fetchStories() {
-        guard let url = URL(string: "https://shortbook-backend.onrender.com/stories") else { return }
+        guard let url = URL(string: "\(APIConfig.baseURL)/stories") else { return }
         
         URLSession.shared.dataTask(with: url) { data, response, error in
             if let data = data {
@@ -60,7 +66,7 @@ class StoryViewModel: ObservableObject {
     
     //いいねボタンを押した時にバックエンドにPOST送信する！
     func toggleLike(storyId: Int) {
-        guard let url = URL(string: "https://shortbook-backend.onrender.com/favorites/\(storyId)") else { return }
+        guard let url = URL(string: "\(APIConfig.baseURL)/favorites/\(storyId)") else { return }
         
         var request = URLRequest(url: url)
         request.httpMethod = "POST" // POST送信に設定
@@ -233,9 +239,14 @@ struct StoryDetailView: View {
                             
                             Spacer()
                             
-                            // 🔥 追加：Xやインスタ風の「いいね（ハート）ボタン」
+                            //追加：Xやインスタ風の「いいね」
                             Button(action: {
+                                //1.押した瞬間にネイティブの振動を鳴らす
+                                HapticManager .shared.playImpact(style: .medium)
+                                
+                                //2. 既存のデータ処理や通信処理を行う
                                 isLiked.toggle()
+                                
                                 viewModel.toggleLike(storyId: story.id)
                             }) {
                                 Image(systemName: isLiked ? "heart.fill" : "heart")
@@ -259,6 +270,10 @@ struct StoryDetailView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        //画面が開いた瞬間にGoのデータを反映させる
+        .onAppear{
+            self.isLiked = story.isLiked
+        }
     }
 }
 
