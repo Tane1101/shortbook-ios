@@ -6,10 +6,7 @@ enum APIConfig {
     // ベースとなるURLを自動判定して返す計算プロパティ
     static var baseURL: String {
         #if DEBUG
-        // 開発環境（Xcodeでシミュレータを動かしている時は自動でこちらになる）
-        // Mac上で動かしているGoサーバーへアクセスする
-        return "http://localhost:8080"
-        
+        return "https://shortbook-backend.onrender.com"
         #else
         //🚀 本番環境（App Storeに提出したアプリでは自動でこちらになる）
         // Renderで動かしている本番Goサーバーへアクセスする

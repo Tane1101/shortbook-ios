@@ -17,7 +17,7 @@ struct FetchedStory: Codable, Identifiable {
         case content = "Content"
         
         //JSONの "is_liked" を Swiftの isLiked に紐付け
-        case isLiked = "is_liled"
+        case isLiked = "is_liked"
     }
     
     var readTime: String {
@@ -49,7 +49,7 @@ class StoryViewModel: ObservableObject {
     
     // 本当のバックエンドからいいね一覧を取得する！
     func fetchFavoriteStories() {
-        guard let url = URL(string: "https://shortbook-backend.onrender.com/favorites") else { return }
+        guard let url = URL(string: "\(APIConfig.baseURL)/favorites") else { return }
         
         URLSession.shared.dataTask(with: url) { data, response, error in
             if let data = data {
@@ -226,6 +226,18 @@ struct StoryDetailView: View {
     @ObservedObject var viewModel: StoryViewModel // ViewModelを監視できるように変更
     @State private var isLiked = false // 画面用のいいね状態管理
     
+    //共有用のテキストを生成する計算プロパティ
+    var shareText: String{
+        return """
+            【ShortBook】
+            『\(story.title)』
+                    対象: \(story.target)
+            
+            ▼アプリをダウンロードして続きを読む
+            https://apps.apple.com/jp/app/shortbook/id1234567890
+            """
+    }
+    
     var body: some View {
         ZStack {
             Color.black.edgesIgnoringSafeArea(.all)
@@ -239,7 +251,15 @@ struct StoryDetailView: View {
                             
                             Spacer()
                             
-                            //追加：Xやインスタ風の「いいね」
+                            HStack(spacing: 20){
+                                //シェアボタン(iosネイティブ機能）を追加
+                                ShareLink(item: shareText)
+                                    Image(systemName: "square.and.arrow.up")
+                                        .font(.system(size: 24))
+                                        .foregroundColor(.white)
+                            }
+                            
+                            //追加：X風の「いいね」
                             Button(action: {
                                 //1.押した瞬間にネイティブの振動を鳴らす
                                 HapticManager .shared.playImpact(style: .medium)
